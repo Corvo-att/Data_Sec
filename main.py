@@ -2,7 +2,6 @@ import os
 os.environ.setdefault('NICEGUI_STORAGE_PATH', '/tmp/.nicegui')
 os.environ.setdefault('MATPLOTLIB', 'false')
 
-import inspect
 import json
 from fastapi import FastAPI
 import uvicorn
@@ -20,7 +19,7 @@ nicegui_run.setup = _safe_run_setup
 app = FastAPI()
 
 # Your separate cipher modules
-from ciphers import caesar, rail_fence, row_transposition, simple_aes
+from ciphers import caesar, row_transposition, simple_aes
 
 # ==============================================================================
 # 1. DESIGN TOKENS
@@ -46,20 +45,6 @@ ALGORITHMS = {
         'icon': 'sync_alt',
         'sample_enc': 'HELLO WORLD',
         'sample_dec': 'KHOOR ZRUOG',
-    },
-    'rail_fence': {
-        'name': 'Rail Fence',
-        'full_name': 'Rail Fence Cipher',
-        'short_desc': 'Zig-zag Rails',
-        'sub_desc': 'Geometric Transposition',
-        'badge': 'Zig-Zag Cipher',
-        'tier_badge': 'Puzzle Grade',
-        'tier_color': 'text-[#00F2FE] bg-[#00F2FE]/10 border-[#00F2FE]/30',
-        'key_slot': 'Rails (2, 3, 4...)',
-        'security': 'Low / Reversible',
-        'icon': 'show_chart',
-        'sample_enc': 'WE ARE DISCOVERED FLEE AT ONCE',
-        'sample_dec': 'WECRL TEERD SOEEF EAOCA IVDEN',
     },
     'row_trans': {
         'name': 'Row Transp.',
@@ -93,52 +78,8 @@ ALGORITHMS = {
 
 
 # ==============================================================================
-# 2. UI HELPERS (Visuals & Clipboard Only)
+# 2. UI HELPERS (Clipboard)
 # ==============================================================================
-def render_html(markup: str, classes: str = '') -> None:
-    """Version-safe ui.html wrapper for NiceGUI 2.x and 3.x."""
-    if 'sanitize' in inspect.signature(ui.html).parameters:
-        el = ui.html(markup, sanitize=False)
-    else:
-        el = ui.html(markup)
-    if classes:
-        el.classes(classes)
-
-
-def build_rail_wave_svg(rails: int, offset: int) -> str:
-    """Pure UI graphic for the zig-zag preview card."""
-    steps = 11
-    period = max(2 * (rails - 1), 1)
-    width, height = 340, 84
-    pad_x, pad_y = 20, 14
-    dx = (width - 2 * pad_x) / (steps - 1)
-    dy = (height - 2 * pad_y) / max(rails - 1, 1)
-
-    pts = []
-    for i in range(steps):
-        pos = (i + offset) % period
-        r = pos if pos < rails else period - pos
-        pts.append((pad_x + i * dx, pad_y + r * dy))
-
-    poly = ' '.join(f'{x:.1f},{y:.1f}' for x, y in pts)
-    grid_lines = ''.join(
-        f'<line x1="8" y1="{pad_y + r * dy:.1f}" x2="{width - 8}" y2="{pad_y + r * dy:.1f}" '
-        f'stroke="#1E2638" stroke-dasharray="3 3" stroke-width="1"/>'
-        for r in range(rails)
-    )
-    dots = ''.join(
-        f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="#00F2FE" stroke="#0A0D14" stroke-width="1.5"/>'
-        for x, y in pts
-    )
-    return f"""
-    <svg viewBox="0 0 {width} {height}" class="w-full h-20">
-        {grid_lines}
-        <polyline points="{poly}" fill="none" stroke="#00F2FE" stroke-opacity="0.7" stroke-width="1.8"/>
-        {dots}
-    </svg>
-    """
-
-
 def copy_text(text: str) -> None:
     ui.run_javascript(f'navigator.clipboard.writeText({json.dumps(text)})')
     ui.notify('Copied to clipboard', color='positive', position='top')
@@ -200,11 +141,9 @@ def main_page() -> None:
 
     state = {
         'tab': 'lab',           # 'lab' | 'algorithms' | 'compare'
-        'algo': 'caesar',       # 'caesar' | 'rail_fence' | 'row_trans' | 'simple_aes'
+        'algo': 'caesar',       # 'caesar' | 'row_trans' | 'simple_aes'
         'mode': 'encrypt',      # 'encrypt' | 'decrypt'
         'shift': 3,
-        'rails': 3,
-        'offset': 0,
         'keyword': 'ZEBRA',
         'aes_key': 'CIPHERCRAFT128!!',
         'input_text': 'HELLO WORLD',
@@ -221,12 +160,6 @@ def main_page() -> None:
         try:
             if algo == 'caesar':
                 return caesar.decrypt(txt, state['shift']) if is_dec else caesar.encrypt(txt, state['shift'])
-            if algo == 'rail_fence':
-                return (
-                    rail_fence.decrypt(txt, state['rails'], state['offset'])
-                    if is_dec
-                    else rail_fence.encrypt(txt, state['rails'], state['offset'])
-                )
             if algo == 'row_trans':
                 return (
                     row_transposition.decrypt(txt, state['keyword'])
@@ -363,37 +296,6 @@ def main_page() -> None:
                                 ui.label(s_disp).classes('font-mono-code text-[10px] text-[#8B95A8]')
                                 ui.label(d_disp).classes('font-mono-code text-xs font-bold text-[#00F2FE]')
 
-                elif algo == 'rail_fence':
-                    try:
-                        matrix = rail_fence.get_rail_matrix(state['input_text'], state['rails'], state['offset'])
-                    except Exception:
-                        matrix = []
-
-                    with ui.column().classes('w-full cc-subcard p-3 gap-2'):
-                        with ui.row().classes('w-full items-center justify-between'):
-                            ui.label(f'How it worked ({state["rails"]}-Rail Reconstruction)').classes(
-                                'font-display text-xs font-semibold text-white'
-                            )
-                            if matrix and matrix[0]:
-                                ui.label(f'{len(matrix)} rows × {len(matrix[0])} cols').classes(
-                                    'font-mono-code text-[10px] text-[#8B95A8]'
-                                )
-                        if matrix:
-                            with ui.column().classes('w-full bg-[#080B12] rounded-lg p-2.5 gap-1 overflow-x-auto'):
-                                for r_idx, row in enumerate(matrix):
-                                    color = ['#00F2FE', '#10B981', '#6366F1', '#F59E0B', '#EC4899', '#A855F7'][r_idx % 6]
-                                    with ui.row().classes('items-center gap-2 no-wrap'):
-                                        ui.label(f'Rail {r_idx + 1}:').classes(
-                                            'font-mono-code text-[10px] font-bold shrink-0'
-                                        ).style(f'color: {color}')
-                                        ui.label(' '.join(row[:26])).classes(
-                                            'font-mono-code text-[10px] text-[#C8D3E6] whitespace-pre'
-                                        )
-                        else:
-                            ui.label('Return a 2D list from rail_fence.get_rail_matrix() to populate this grid.').classes(
-                                'font-mono-code text-[10px] text-[#8B95A8]'
-                            )
-
                 elif algo == 'row_trans':
                     ui.label(f'Keyword: "{state["keyword"].upper()}"').classes(
                         'font-mono-code text-[11px] text-[#6366F1]'
@@ -471,53 +373,6 @@ def main_page() -> None:
                     )
                     ui.label(preview_text).classes('font-mono-code text-xs text-white font-semibold tracking-wide')
 
-        elif algo == 'rail_fence':
-            step_badge(3, 'Rail Fence Parameters', 'Reconstruction Ready', 'text-[#10B981]')
-            with ui.column().classes('w-full cc-card p-3.5 gap-3'):
-                with ui.row().classes('w-full items-center justify-between'):
-                    with ui.column().classes('gap-0'):
-                        ui.label('Number of Rails (Depth)').classes('text-xs font-medium text-white')
-                        ui.label('Controls zig-zag wave height (2–6 rails)').classes('text-[10px] text-[#8B95A8]')
-                    with ui.row().classes('items-center gap-2 bg-[#0D111A] border border-[#22293C] rounded-lg px-2 py-1'):
-                        def bump_rails(d: int):
-                            state['rails'] = max(2, min(6, state['rails'] + d))
-                            state['offset'] = min(state['offset'], 2 * (state['rails'] - 1) - 1)
-                            render_lab_parameters.refresh()
-                            render_lab_output.refresh()
-
-                        ui.button('−', on_click=lambda: bump_rails(-1)).props('flat dense size=xs').classes('text-[#8B95A8]')
-                        ui.label(f'{state["rails"]} Rails').classes('font-mono-code text-xs font-bold text-[#00F2FE]')
-                        ui.button('+', on_click=lambda: bump_rails(1)).props('flat dense size=xs').classes('text-[#8B95A8]')
-
-                with ui.row().classes('w-full items-center justify-between'):
-                    with ui.column().classes('gap-0'):
-                        ui.label('Offset / Cycle Start').classes('text-xs font-medium text-white')
-                        ui.label('Phase shift along the fence').classes('text-[10px] text-[#8B95A8]')
-                    max_off = 2 * (state['rails'] - 1) - 1
-                    ui.select(
-                        options={i: f'{i} (Standard)' if i == 0 else f'Offset +{i}' for i in range(max_off + 1)},
-                        value=state['offset'],
-                        on_change=lambda e: (
-                            state.update(offset=e.value),
-                            render_lab_parameters.refresh(),
-                            render_lab_output.refresh(),
-                        ),
-                    ).props('dark dense outlined options-dense').classes('w-32 text-xs font-mono-code')
-
-                with ui.column().classes('w-full cc-subcard p-2.5 gap-1'):
-                    with ui.row().classes('w-full items-center justify-between'):
-                        ui.label(f'{state["rails"]}-RAIL WAVE TRAJECTORY PREVIEW').classes(
-                            'font-mono-code text-[9px] text-[#8B95A8]'
-                        )
-                        ui.label(f'Period = {2 * (state["rails"] - 1)}').classes(
-                            'font-mono-code text-[9px] text-[#00F2FE]'
-                        )
-                    render_html(build_rail_wave_svg(state['rails'], state['offset']))
-                    with ui.row().classes('w-full justify-between text-[9px] font-mono-code text-[#8B95A8]'):
-                        ui.label('● Rail 1 (Peaks)').classes('text-[#00F2FE]')
-                        ui.label('● Mid Rails (Centers)').classes('text-[#10B981]')
-                        ui.label(f'● Rail {state["rails"]} (Troughs)').classes('text-[#6366F1]')
-
         elif algo == 'row_trans':
             step_badge(3, 'Transposition Key', 'Column Sort', 'text-[#6366F1]')
             with ui.column().classes('w-full cc-card p-3.5 gap-2'):
@@ -537,7 +392,7 @@ def main_page() -> None:
                 ).props('dark outlined dense').classes('w-full font-mono-code')
 
     # --------------------------------------------------------------------------
-    # SIMULTANEOUS MATRIX (Calls all 4 modules)
+    # SIMULTANEOUS MATRIX (Calls all 3 modules)
     # --------------------------------------------------------------------------
     @ui.refreshable
     def render_simultaneous_cards():
@@ -551,9 +406,8 @@ def main_page() -> None:
 
         rows = [
             ('1. Caesar (Shift 3)', safe_call(caesar.encrypt, phrase, 3), 'Direct character index displacement', 'text-[#00F2FE]'),
-            ('2. Rail Fence (3 Rails)', safe_call(rail_fence.encrypt, phrase, 3, 0), 'Alternating zig-zag matrix projection', 'text-[#10B981]'),
-            ('3. Row Transposition ("ZEBRA")', safe_call(row_transposition.encrypt, phrase, 'ZEBRA'), 'Keyword ordered vertical reading', 'text-[#6366F1]'),
-            ('4. Simple AES (128-bit)', safe_call(simple_aes.encrypt, phrase, state['aes_key']), 'Full avalanche effect & byte-level diffusion', 'text-[#00F2FE]'),
+            ('2. Row Transposition ("ZEBRA")', safe_call(row_transposition.encrypt, phrase, 'ZEBRA'), 'Keyword ordered vertical reading', 'text-[#6366F1]'),
+            ('3. Simple AES (128-bit)', safe_call(simple_aes.encrypt, phrase, state['aes_key']), 'Full avalanche effect & byte-level diffusion', 'text-[#10B981]'),
         ]
 
         with ui.column().classes('w-full gap-2.5'):
@@ -621,7 +475,7 @@ def main_page() -> None:
 
                 # Step 1: Choose Algorithm
                 with ui.column().classes('w-full gap-1'):
-                    step_badge(1, 'Choose Algorithm', '• 4 Available', 'text-[#10B981]')
+                    step_badge(1, 'Choose Algorithm', '• 3 Available', 'text-[#10B981]')
                     with ui.grid(columns=2).classes('w-full gap-2.5'):
                         for key, info in ALGORITHMS.items():
                             selected = state['algo'] == key
@@ -636,7 +490,8 @@ def main_page() -> None:
                                 render_main_content.refresh()
 
                             card_cls = 'cc-card cc-glow-cyan bg-[#141D2E]' if selected else 'cc-card hover:border-[#2E3A54]'
-                            with ui.column().classes(f'{card_cls} p-3 gap-1.5 cursor-pointer transition-all').on(
+                            span_cls = 'col-span-2' if key == 'simple_aes' else ''
+                            with ui.column().classes(f'{card_cls} {span_cls} p-3 gap-1.5 cursor-pointer transition-all').on(
                                 'click', select_algo
                             ):
                                 with ui.row().classes('w-full items-center justify-between'):
@@ -750,14 +605,13 @@ def main_page() -> None:
             with ui.column().classes('w-full p-4 gap-4 pb-24'):
                 with ui.column().classes('gap-1'):
                     ui.label('• EVOLUTIONARY MATRIX').classes('font-mono-code text-[10px] text-[#00F2FE] font-semibold')
-                    ui.label('4 Core Algorithms').classes('font-display font-bold text-2xl text-white')
+                    ui.label('3 Core Algorithms').classes('font-display font-bold text-2xl text-white')
                     ui.label('Classical substitution to post-computational modern block ciphers.').classes(
                         'text-xs text-[#8B95A8]'
                     )
 
                 previews = {
                     'caesar': ('TRANSFORMATION (SHIFT 3)', 'HELLO  →  KHOOR'),
-                    'rail_fence': ('ZIG-ZAG WAVE (3 RAILS)', 'W . . . E . . . C . . . R . . .\n. E . R . D . S . O . E . E . F'),
                     'row_trans': ('ALPHABETICAL COLUMN ORDER', 'Reads matrix top-to-bottom ordered by key letters (A → Z sequence)'),
                     'simple_aes': ('128-BIT PSEUDORANDOM DIFFUSION', '7b22636970686572223a22384a6b2b6c71...'),
                 }
